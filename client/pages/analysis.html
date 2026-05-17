@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Analysis — Global News Analyzer</title>
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+</head>
+<body>
+
+<nav>
+    <span class="logo">Global News Analyzer</span>
+    <a href="../index.html">Home</a>
+    <a href="analysis.html" class="active">Analysis</a>
+    <a href="about.html">About</a>
+</nav>
+
+<h1>News Coverage Analysis</h1>
+
+<div class="search-row">
+    <input type="text" id="keyword" placeholder="Enter keyword (e.g. AI, Ukraine)">
+    <label>Country:</label>
+    <input type="text" id="country" placeholder="us, gb, de ... (optional)" style="width:160px;">
+    <label>From:</label>
+    <input type="date" id="fromDate">
+    <label>To:</label>
+    <input type="date" id="toDate">
+    <button onclick="searchNews()" id="searchBtn">Search</button>
+</div>
+
+<div id="status"></div>
+<p id="loading" style="display:none;">Loading...</p>
+
+<div id="map"></div>
+
+<div class="charts-row" id="chartsRow" style="display:none;">
+    <div class="chart-box">
+        <h3>Sentiment Breakdown</h3>
+        <canvas id="sentimentChart"></canvas>
+    </div>
+    <div class="chart-box">
+        <h3>Articles by Country</h3>
+        <canvas id="countryChart"></canvas>
+    </div>
+</div>
+
+<div class="results-header" id="resultsHeader" style="display:none;">
+    <h2>Articles</h2>
+    <span id="articleCount"></span>
+</div>
+<div id="results"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+    const API = window.location.hostname === 'localhost' ? 'http://localhost:5000' : '';
+
+    const today = new Date();
+    const monthAgo = new Date(today - 30 * 24 * 60 * 60 * 1000);
+    document.getElementById('toDate').value = today.toISOString().split('T')[0];
+    document.getElementById('fromDate').value = monthAgo.toISOString().split('T')[0];
+
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('keyword')) {
+        document.getElementById('keyword').value = urlParams.get('keyword');
+        window.addEventListener('load', searchNews);
+    }
+
+    const map = L.map('map').setView([20, 0], 2);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap contributors',
+        maxZoom: 6
+    }).addTo(map);
+    let markersLayer = L.layerGroup().addTo(map);
+
+    let sentimentChartInst = null;
+    let countryChartInst = null;
+
+    const countryCoords = {
+        us:[37,-95], gb:[55,-3], de:[51,10], fr:[46,2], jp:[36,138],
+        cn:[35,105], in:[20,77], br:[-15,-47], au:[-25,133], ca:[56,-106],
+        ru:[60,100], za:[-29,25], mx:[23,-102], ar:[-34,-64], ng:[9,8],
+        eg:[26,30], sa:[24,45], kr:[37,128], it:[42,12], es:[40,-4],
+        pl:[52,20], ua:[49,31], tr:[39,35], nl:[52,5], se:[60,18]
+    };
+
+    function setStatus(msg, isError) {
+        const el = document.getElementById('status');
+        el.style.display = 'block';
+        el.className = isError ? 'status-err' : 'status-ok';
+        el.textContent = msg;
+    }
+
+    function scoreSentiment(text) {
+        const pos = ['good','great','success','improve','growth','win','positive','hope','peace','agreement','advance','recovery','benefit'];
+        const neg = ['bad','war','crisis','attack','conflict','fail','death','violence','threat','disaster','collapse','sanction','kill'];
+        const lower = (text || '').toLowerCase();
+        let score = 0;
+        pos.forEach(w => { if (lower.includes(w)) score++; });
+        neg.forEach(w => { if (lower.includes(w)) score--; });
+        return score > 0 ? 'positive' : score < 0 ? 'negative' : 'neutral';
+    }
+
+    async function searchNews() {
+        const keyword = document.getElementById('keyword').value.trim();
+        const country = document.getElementById('country').value.trim();
+        const from    = document.getElementById('fromDate').value;
+        const to      = document.getElementById('toDate').value;
+
+        if (!keyword) { setStatus('Please enter a keyword.', true); return; }
+
+        const btn = document.getElementById('searchBtn');
+        btn.disabled = true;
+        btn.textContent = 'Searching...';
+        document.getElementById('loading').style.display = 'block';
+        document.getElementById('results').innerHTML = '';
+        document.getElementById('chartsRow').style.display = 'none';
+        document.getElementById('resultsHeader').style.display = 'none';
+
+        try {
+            const cacheRes = await fetch(`${API}/api/articles?keyword=${encodeURIComponent(keyword)}`);
+            const cacheData = await cacheRes.json();
+
+            let articles = [];
+
+            if (cacheData.articles && cacheData.articles.length > 0) {
+                articles = cacheData.articles;
+                setStatus(`Showing ${articles.length} cached results for "${keyword}".`);
+            } else {
+                let url = `${API}/api/news?keyword=${encodeURIComponent(keyword)}&from=${from}&to=${to}`;
+                if (country) url += `&country=${encodeURIComponent(country)}`;
+
+                const newsRes = await fetch(url);
+                const newsData = await newsRes.json();
+
+                if (newsData.error) throw new Error(newsData.error);
+                articles = newsData.articles || [];
+
+                if (articles.length > 0) {
+                    await fetch(`${API}/api/search`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ keyword, resultCount: articles.length, articles })
+                    });
+                }
+
+                setStatus(`Found ${articles.length} articles for "${keyword}".`);
+            }
+
+            renderResults(articles);
+
+        } catch (err) {
+            setStatus('Error: ' + err.message, true);
+        } finally {
+            document.getElementById('loading').style.display = 'none';
+            btn.disabled = false;
+            btn.textContent = 'Search';
+        }
+    }
+
+    function renderResults(articles) {
+        const resultsDiv = document.getElementById('results');
+
+        if (!articles.length) {
+            resultsDiv.innerHTML = '<p style="color:#888;">No articles found. Try a different keyword or date range.</p>';
+            return;
+        }
+
+        const byCountry = {};
+        const sentiment = { positive: 0, neutral: 0, negative: 0 };
+
+        articles.forEach(a => {
+            const cc = (a.country || 'unknown').toLowerCase();
+            byCountry[cc] = (byCountry[cc] || 0) + 1;
+            const label = a.sentiment_label || scoreSentiment(a.title);
+            sentiment[label]++;
+        });
+
+        markersLayer.clearLayers();
+        const maxCount = Math.max(...Object.values(byCountry));
+        Object.entries(byCountry).forEach(([cc, count]) => {
+            const coords = countryCoords[cc];
+            if (!coords) return;
+            const radius = 8 + (count / maxCount) * 18;
+            L.circleMarker(coords, {
+                radius, color: '#1a73e8', fillColor: '#1a73e8', fillOpacity: 0.5, weight: 1
+            }).bindPopup(`<b>${cc.toUpperCase()}</b>: ${count} article${count !== 1 ? 's' : ''}`).addTo(markersLayer);
+        });
+
+        document.getElementById('chartsRow').style.display = 'flex';
+        if (sentimentChartInst) sentimentChartInst.destroy();
+        sentimentChartInst = new Chart(document.getElementById('sentimentChart'), {
+            type: 'doughnut',
+            data: {
+                labels: ['Positive', 'Neutral', 'Negative'],
+                datasets: [{
+                    data: [sentiment.positive, sentiment.neutral, sentiment.negative],
+                    backgroundColor: ['#28a745', '#ffc107', '#dc3545'],
+                    borderWidth: 1
+                }]
+            },
+            options: { plugins: { legend: { position: 'bottom' } } }
+        });
+
+        const topCountries = Object.entries(byCountry).sort((a, b) => b[1] - a[1]).slice(0, 8);
+        if (countryChartInst) countryChartInst.destroy();
+        countryChartInst = new Chart(document.getElementById('countryChart'), {
+            type: 'bar',
+            data: {
+                labels: topCountries.map(([cc]) => cc.toUpperCase()),
+                datasets: [{
+                    label: 'Articles',
+                    data: topCountries.map(([, n]) => n),
+                    backgroundColor: '#1a73e8'
+                }]
+            },
+            options: {
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+            }
+        });
+
+        document.getElementById('resultsHeader').style.display = 'flex';
+        document.getElementById('articleCount').textContent = `${articles.length} articles`;
+
+        resultsDiv.innerHTML = '';
+        articles.forEach(article => {
+            const label = article.sentiment_label || scoreSentiment(article.title);
+            const div = document.createElement('div');
+            div.className = 'article';
+            div.innerHTML = `
+                <h3>
+                    <a href="${article.url || '#'}" target="_blank" rel="noopener">${article.title || 'Untitled'}</a>
+                    <span class="sentiment-badge sentiment-${label}">${label}</span>
+                </h3>
+                <p><b>Country:</b> ${(article.country || 'unknown').toUpperCase()}</p>
+                <p><b>Source:</b> ${article.source || 'Unknown'}</p>
+                <p><b>Date:</b> ${article.published_at ? new Date(article.published_at).toLocaleDateString() : 'N/A'}</p>
+            `;
+            resultsDiv.appendChild(div);
+        });
+    }
+
+    document.getElementById('keyword').addEventListener('keydown', e => {
+        if (e.key === 'Enter') searchNews();
+    });
+</script>
+
+</body>
+</html>

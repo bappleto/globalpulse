@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>About — Global News Analyzer</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+
+<nav>
+    <span class="logo">Global News Analyzer</span>
+    <a href="../index.html">Home</a>
+    <a href="analysis.html">Analysis</a>
+    <a href="about.html" class="active">About</a>
+</nav>
+
+<h1>About</h1>
+
+<div class="about-section">
+    <h2>What is this?</h2>
+    <p>Global News Analyzer lets you enter a keyword and compare how that topic is covered across different countries. It pulls articles from the World News API, scores each article's sentiment, and visualizes the results on an interactive map with supporting charts.</p>
+    <p>This tool is useful for students, journalists, and researchers who want to understand how the same story is framed differently around the world.</p>
+</div>
+
+<div class="about-section">
+    <h2>How It Works</h2>
+    <ol>
+        <li>Enter a keyword and optional filters on the Analysis page.</li>
+        <li>The backend queries the World News API for matching articles across countries.</li>
+        <li>Each article is scored for sentiment based on its title and text.</li>
+        <li>Results are cached in a Supabase database to speed up repeated searches.</li>
+        <li>An interactive map, two charts, and article cards display the findings.</li>
+    </ol>
+</div>
+
+<div class="about-section">
+    <h2>Technologies Used</h2>
+    <ul class="tech-list">
+        <li>HTML / CSS / JavaScript</li>
+        <li>Node.js + Express</li>
+        <li>World News API</li>
+        <li>Supabase (PostgreSQL)</li>
+        <li>Leaflet.js</li>
+        <li>Chart.js</li>
+        <li>Vercel</li>
+    </ul>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Global News Analyzer</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav>
+    <span class="logo">Global News Analyzer</span>
+    <a href="index.html" class="active">Home</a>
+    <a href="pages/analysis.html">Analysis</a>
+    <a href="pages/about.html">About</a>
+</nav>
+
+<h1>Global News Analyzer</h1>
+<p>Compare how the same topic is covered across different countries. Enter a keyword on the Analysis page to get started.</p>
+
+<p><a href="pages/analysis.html"><button>Start Analyzing →</button></a></p>
+
+<h2 style="margin-top:32px;">Recent Searches</h2>
+<div id="recentList"><p style="color:#888;">Loading...</p></div>
+
+<script>
+    const API = window.location.hostname === 'localhost' ? 'http://localhost:5000' : '';
+
+    async function loadRecent() {
+        const el = document.getElementById('recentList');
+        try {
+            const res = await fetch(`${API}/api/searches`);
+            const data = await res.json();
+            if (!data.searches || data.searches.length === 0) {
+                el.innerHTML = '<p style="color:#888;">No searches yet. <a href="pages/analysis.html">Try one →</a></p>';
+                return;
+            }
+            el.innerHTML = data.searches.map(s => `
+                <div class="recent-item">
+                    <a href="pages/analysis.html?keyword=${encodeURIComponent(s.keyword)}">${s.keyword}</a>
+                    <span>${s.result_count || 0} articles &nbsp;|&nbsp; ${new Date(s.searched_at).toLocaleDateString()}</span>
+                </div>
+            `).join('');
+        } catch (e) {
+            el.innerHTML = '<p style="color:#c00;">Could not load recent searches.</p>';
+        }
+    }
+
+    loadRecent();
+</script>
+
+</body>
+</html>
